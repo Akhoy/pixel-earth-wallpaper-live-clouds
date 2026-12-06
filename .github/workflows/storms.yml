@@ -1,0 +1,45 @@
+name: Build and publish lightning storms (hourly)
+
+# (2026-12-05) storm_locations = the StormsProvider protobuf (repeated LatLng) the patched release-3 APK downloads
+# next to root.json.  Source: Xweather lightning map tiles for the whole Earth (repo secrets XWEATHER_CLIENT_ID /
+# XWEATHER_CLIENT_SECRET; ~5,800 of the free tier's 15,000 accesses a month at one run an hour); if Xweather is
+# missing or fails, NOAA GOES GLM + EUMETSAT MTG Lightning Imager.  The app re-downloads storms at most hourly.
+on:
+  # GitHub's own `schedule` only fires on the repo's default branch (main), so on this branch the hourly run is
+  # started from cron-job.org: POST .../actions/workflows/storms.yml/dispatches {"ref": "eumetsat"} at minute 17.
+  workflow_dispatch:
+  push:                     # a code change on this branch rebuilds at once (data commits by the bot do not trigger)
+    branches: [eumetsat]
+    paths: ["clouds/storms.py", "requirements.txt", ".github/workflows/storms.yml"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: storms
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build storm_locations
+        env:
+          XWEATHER_CLIENT_ID: ${{ secrets.XWEATHER_CLIENT_ID }}
+          XWEATHER_CLIENT_SECRET: ${{ secrets.XWEATHER_CLIENT_SECRET }}
+        run: python clouds/storms.py --out site
+
+      - name: Publish to this branch (served via raw.githubusercontent.com)
+        if: hashFiles('site/storm_locations') != ''
+        run: bash clouds/publish_branch.sh storms site

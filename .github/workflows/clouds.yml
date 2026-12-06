@@ -1,0 +1,58 @@
+name: Build and publish cloud mask (every 3 hours, via cron-job.org)
+
+on:
+  push:                     # a code change on this branch rebuilds at once (data commits by the bot do not trigger)
+    branches: [eumetsat]
+    paths: ["clouds/**", "assets/**", "requirements.txt", ".github/workflows/clouds.yml"]
+  # (2026-11-28) Started from cron-job.org, not GitHub's own scheduler: POST to this workflow's /dispatches at 02:50,
+  # 05:50 ... 23:50 UTC (about 10 min after EUMETSAT publishes each 3-hourly mosaic, ~2 h 42 min after its slot) plus a
+  # retry at 00:15, 03:15 ... 21:15 UTC.  A run whose slot is already published exits early (--skip-if-current).
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "YYYYmmddTHH (optional; default = latest complete slot)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clouds
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Fixed inputs reused across runs: Himawari's lat/lon grid (first run downloads one full ~350 MB file),
+      # the terrain proxy and the monthly snow climatology.
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: clouds-cache-${{ github.run_id }}
+          restore-keys: clouds-cache-
+
+      - name: Build cloud mask
+        run: |
+          python clouds/run.py --out site \
+            --base-url "https://raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}" \
+            ${{ github.event_name != 'push' && format('--skip-if-current https://raw.githubusercontent.com/{0}/{1}/root.json', github.repository, github.ref_name) || '' }} \
+            ${{ github.event.inputs.slot && format('--slot {0}', github.event.inputs.slot) || '' }}
+
+      # Only the newest version (+ root.json) is kept, in a single "data:" commit on top of the code that every
+      # publish replaces, so the branch history does not grow.  The storm files (storms.yml) are carried over.
+      - name: Publish to this branch (served via raw.githubusercontent.com)
+        if: hashFiles('site/root.json') != ''
+        run: bash clouds/publish_branch.sh clouds site
