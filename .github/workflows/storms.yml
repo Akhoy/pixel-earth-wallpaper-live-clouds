@@ -6,7 +6,8 @@ name: Build and publish lightning storms (hourly)
 # missing or fails, NOAA GOES GLM + EUMETSAT MTG Lightning Imager.  The app re-downloads storms at most hourly.
 on:
   # GitHub's own `schedule` only fires on the repo's default branch (main), so on this branch the hourly run is
-  # started from cron-job.org: POST .../actions/workflows/storms.yml/dispatches {"ref": "eumetsat"} at minute 17.
+  # started from cron-job.org at minute 17: POST
+  #   https://api.github.com/repos/Akhoy/pixel-earth-wallpaper-live-clouds/actions/workflows/storms.yml/dispatches  {"ref": "eumetsat"}
   workflow_dispatch:
   push:                     # a code change on this branch rebuilds at once (data commits by the bot do not trigger)
     branches: [eumetsat]

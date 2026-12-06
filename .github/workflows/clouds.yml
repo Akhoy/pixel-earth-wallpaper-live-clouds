@@ -4,7 +4,9 @@ on:
   push:                     # a code change on this branch rebuilds at once (data commits by the bot do not trigger)
     branches: [eumetsat]
     paths: ["clouds/**", "assets/**", "requirements.txt", ".github/workflows/clouds.yml"]
-  # (2026-11-28) Started from cron-job.org, not GitHub's own scheduler: POST to this workflow's /dispatches at 02:50,
+  # Started from cron-job.org (GitHub's `schedule` only fires on the default branch): POST
+  #   https://api.github.com/repos/Akhoy/pixel-earth-wallpaper-live-clouds/actions/workflows/clouds.yml/dispatches  {"ref": "eumetsat"}
+  # at 02:50,
   # 05:50 ... 23:50 UTC (about 10 min after EUMETSAT publishes each 3-hourly mosaic, ~2 h 42 min after its slot) plus a
   # retry at 00:15, 03:15 ... 21:15 UTC.  A run whose slot is already published exits early (--skip-if-current).
   workflow_dispatch:
