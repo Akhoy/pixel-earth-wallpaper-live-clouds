@@ -1,0 +1,20 @@
+GET https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mumi%3Awideareacoverage_rgb_natural&styles=&format=image%2Fpng&crs=EPSG%3A4326&bbox=-90%2C0%2C90%2C180&width=2048&height=2048&time=2026-12-06T12%3A00%3A00.000Z
+GET https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mumi%3Awideareacoverage_rgb_natural&styles=&format=image%2Fpng&crs=EPSG%3A4326&bbox=-90%2C-180%2C90%2C0&width=2048&height=2048&time=2026-12-06T12%3A00%3A00.000Z
+GET https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mumi%3Aworldcloudmap_ir108&styles=&format=image%2Fpng&crs=EPSG%3A4326&bbox=-90%2C0%2C90%2C180&width=2048&height=2048&time=2026-12-06T12%3A00%3A00.000Z
+GET https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mumi%3Aworldcloudmap_ir108&styles=&format=image%2Fpng&crs=EPSG%3A4326&bbox=-90%2C-180%2C90%2C0&width=2048&height=2048&time=2026-12-06T12%3A00%3A00.000Z
+GET https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mumi%3Awideareacoverage_rgb_dust&styles=&format=image%2Fpng&crs=EPSG%3A4326&bbox=-90%2C0%2C90%2C180&width=2048&height=2048&time=2026-12-06T12%3A00%3A00.000Z
+GET https://view.eumetsat.int/geoserver/ows?service=WMS&request=GetMap&version=1.3.0&layers=mumi%3Awideareacoverage_rgb_dust&styles=&format=image%2Fpng&crs=EPSG%3A4326&bbox=-90%2C-180%2C90%2C0&width=2048&height=2048&time=2026-12-06T12%3A00%3A00.000Z
+GET https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=MODIS_Terra_L3_Snow_Cover_Monthly_Average_Pct&STYLES=&CRS=EPSG%3A4326&BBOX=-90%2C-180%2C90%2C180&WIDTH=4096&HEIGHT=2048&FORMAT=image%2Fpng&TRANSPARENT=TRUE&TIME=2026-11-15
+GET https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=msg_fes%3Aclm&styles=&crs=EPSG%3A4326&bbox=-77.0%2C-77.0%2C77.0%2C77.0&width=1753&height=1753&format=image%2Fpng&time=2026-12-06T12%3A00%3A00.000Z
+GET https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=msg_iodc%3Aclm&styles=&crs=EPSG%3A4326&bbox=-77.0%2C-35.5%2C77.0%2C118.5&width=1752&height=1753&format=image%2Fpng&time=2026-12-06T12%3A00%3A00.000Z
+GET https://noaa-goes19.s3.amazonaws.com/?list-type=2&prefix=ABI-L2-ACMF/2026/340/12/
+GET https://noaa-goes18.s3.amazonaws.com/?list-type=2&prefix=ABI-L2-ACMF/2026/340/12/
+GET https://noaa-himawari9.s3.amazonaws.com/?list-type=2&prefix=AHI-L2-FLDK-Clouds/2026/12/06/1200/
+GET https://noaa-goes19.s3.amazonaws.com/ABI-L2-ACMF/2026/340/12/OR_ABI-L2-ACMF-M6_G19_s20263401200218_e20263401209526_c20263401210229.nc
+GET https://noaa-goes18.s3.amazonaws.com/ABI-L2-ACMF/2026/340/12/OR_ABI-L2-ACMF-M6_G18_s20263401200226_e20263401209534_c20263401210167.nc
+HEAD https://noaa-himawari9.s3.amazonaws.com/AHI-L2-FLDK-Clouds/2026/12/06/1200/AHI-CMSK_v1r1_h09_s202612061200206_e202612061209399_c202612061214077.nc
+GET https://noaa-himawari9.s3.amazonaws.com/AHI-L2-FLDK-Clouds/2026/12/06/1200/AHI-CMSK_v1r1_h09_s202612061200206_e202612061209399_c202612061214077.nc   (x342)
+GET https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetLegendGraphic&format=image%2Fpng&width=640&height=80&layer=msg_fes%3Acth
+GET https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=msg_fes%3Acth&styles=&crs=EPSG%3A4326&bbox=-77.0%2C-77.0%2C77.0%2C77.0&width=1753&height=1753&format=image%2Fpng&transparent=true&time=2026-12-06T12%3A00%3A00.000Z
+GET https://view.eumetsat.int/geoserver/wms?service=WMS&version=1.3.0&request=GetMap&layers=msg_iodc%3Acth&styles=&crs=EPSG%3A4326&bbox=-77.0%2C-35.5%2C77.0%2C118.5&width=1752&height=1753&format=image%2Fpng&transparent=true&time=2026-12-06T12%3A00%3A00.000Z
+GET https://gibs.earthdata.nasa.gov/wms/epsg4326/best/wms.cgi?SERVICE=WMS&REQUEST=GetMap&VERSION=1.3.0&LAYERS=BlueMarble_NextGeneration&STYLES=&CRS=EPSG%3A4326&BBOX=-90%2C-180%2C90%2C180&WIDTH=4096&HEIGHT=2048&FORMAT=image%2Fjpeg
