@@ -70,9 +70,9 @@ storm_locations, storm_locations.compressed         lightning storms, hourly
 
 | Workflow | Builds | Trigger |
 |---|---|---|
-| [NASA clouds](.github/workflows/nasa-clouds.yml) | `root.json` + `nasa/` | GitHub cron, 00:12 / 01:12 / 04:12 UTC |
+| [NASA clouds](.github/workflows/nasa-clouds.yml) | `root.json` + `nasa/` | cron-job.org calls it at 00:12 / 01:12 / 04:12 UTC |
 | [EU clouds](.github/workflows/clouds.yml) | `root_eu.json` + `eu/` | cron-job.org calls it every 3 hours |
-| [Lightning storms](.github/workflows/storms.yml) | `storm_locations*`, `storms.json` | GitHub cron, hourly at :17 |
+| [Lightning storms](.github/workflows/storms.yml) | `storm_locations*`, `storms.json` | cron-job.org calls it hourly at :17 UTC |
 
 Each workflow replaces only its own files on `gh-pages`
 (`scripts/publish_pages.sh`), so the three never overwrite each other.

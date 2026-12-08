@@ -5,8 +5,8 @@ name: "Lightning storms: hourly -> storm_locations"
 # XWEATHER_CLIENT_SECRET; ~5,800 of the free tier's 15,000 accesses a month at one run an hour); if Xweather is
 # missing or fails, NOAA GOES GLM + EUMETSAT MTG Lightning Imager.  The app re-downloads storms at most hourly.
 on:
-  schedule:
-    - cron: "17 * * * *"
+  # (2026-12-08) Started from cron-job.org, not GitHub's own scheduler: POST to this workflow's /dispatches
+  # every hour at :17 UTC.
   workflow_dispatch:
 
 permissions:
