@@ -157,17 +157,20 @@ def _write_tileset(equirect_rgb: np.ndarray, dest_dir: Path, polar_fix=None) -> 
 
 def build(width: int, out_dir: Path, target_day=None, cache_dir: Path = CACHE_DIR, use_cache_fallback: bool = True,
           base_url_prefix: str = "http://localhost:8765", keep_versions: int = 5,
-          min_coverage: float = MIN_DAY_COVERAGE, polar: bool = True):
+          min_coverage: float = MIN_DAY_COVERAGE, polar: bool = True, folder: str = ""):
     """out_dir is a STABLE directory: it holds root.json (always at the same
     URL) plus a versions/ subfolder. Each run publishes tiles into a NEW
     versions/<timestamp>/ folder and points root.json's baseUrl at it -- so
     the app's own "is baseUrl different from last time?" cache check
     correctly detects that new data is available (matching how Google's own
     root.json pointed at a rotating dated folder rather than a fixed path).
+
+    folder: put the versions under out_dir/<folder>/versions/ (e.g. "nasa", next to the EU feed's "eu" folder on
+    the same site) while root.json stays at the site root, where the app has always looked for it.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    versions_dir = out_dir / "versions"
+    versions_dir = out_dir / folder / "versions" if folder else out_dir / "versions"
     versions_dir.mkdir(parents=True, exist_ok=True)
 
     version_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -276,7 +279,7 @@ def build(width: int, out_dir: Path, target_day=None, cache_dir: Path = CACHE_DI
 
     # root.json stays at a STABLE url; only its baseUrl content changes each
     # run, which is what the app compares to detect "is there new data".
-    base_url = f"{base_url_prefix}/versions/{version_id}/"
+    base_url = f"{base_url_prefix}/{folder + '/' if folder else ''}versions/{version_id}/"
     (out_dir / "root.json").write_text(json.dumps({"baseUrl": base_url}))
     log(f"wrote root.json (baseUrl={base_url})")
 
@@ -299,6 +302,8 @@ if __name__ == "__main__":
     ap.add_argument("--base-url", type=str, default="http://localhost:8765",
                      help="public URL prefix this out_dir will be served from")
     ap.add_argument("--keep-versions", type=int, default=5)
+    ap.add_argument("--folder", type=str, default="",
+                     help="subfolder for versions/ (e.g. nasa); root.json stays at the top of --out")
     ap.add_argument("--min-coverage", type=float, default=MIN_DAY_COVERAGE,
                      help="fall back a day if the chosen day is covered less than this "
                           "(0-1; a complete day is ~0.87). 0 disables the check.")
@@ -309,4 +314,4 @@ if __name__ == "__main__":
     build(args.width, Path(args.out), target_day=target, cache_dir=Path(args.cache_dir),
           use_cache_fallback=not args.no_cache_fallback, base_url_prefix=args.base_url,
           keep_versions=args.keep_versions, min_coverage=args.min_coverage,
-          polar=not args.no_polar)
+          polar=not args.no_polar, folder=args.folder)

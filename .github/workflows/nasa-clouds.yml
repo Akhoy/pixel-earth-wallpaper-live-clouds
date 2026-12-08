@@ -1,0 +1,49 @@
+name: "NASA clouds: daily VIIRS photo -> root.json + nasa/"
+
+# Builds the cloud map from NASA's daily VIIRS true-colour mosaics (NOAA-21 + NOAA-20, via NASA GIBS) and publishes
+#   root.json                    -> points at the newest nasa/versions/<build time>/  (the name every app reads)
+#   nasa/versions/<build time>/  -> 96 DDS tiles (old app) + px/nx/py/ny/pz/nz.jpg (release-3 app) + debug images
+# Only these paths on gh-pages change; the EU clouds and storm files are left alone (scripts/publish_pages.sh).
+on:
+  schedule:
+    # Three tries a day: the data changes once a day, but GitHub's scheduler can be hours late or skip a run.
+    # 12 minutes past the hour because on-the-hour schedules are delayed most.
+    - cron: "12 0 * * *"
+    - cron: "12 1 * * *"
+    - cron: "12 4 * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nasa-clouds
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Build NASA cloud map
+        run: |
+          python pipeline/run_pipeline.py \
+            --width 4096 \
+            --out site \
+            --folder nasa \
+            --keep-versions 1 \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+
+      # "versions" = the old root-level folder from before the nasa/ + eu/ layout; removed on the first publish.
+      - name: Publish root.json + nasa/ to GitHub Pages
+        run: bash scripts/publish_pages.sh site root.json nasa versions

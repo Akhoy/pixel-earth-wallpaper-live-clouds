@@ -15,7 +15,11 @@ patched APK is **not** part of the source; it is attached as a binary on the
 
 ## How it works
 
-Once a day, [GitHub Actions](.github/workflows/pipeline.yml) runs
+The site has two cloud feeds and one storm feed, each built by its own
+GitHub Actions workflow (see [What gets published](#what-gets-published)).
+This section describes the NASA feed.
+
+Once a day, [GitHub Actions](.github/workflows/nasa-clouds.yml) runs
 [`pipeline/run_pipeline.py`](pipeline/run_pipeline.py), which:
 
 1. **Fetches** the latest full-Earth true-color mosaic from three
@@ -45,17 +49,34 @@ Once a day, [GitHub Actions](.github/workflows/pipeline.yml) runs
    **encodes** each face into 256×256 DXT1/DDS tiles with a hand-written
    encoder verified byte-for-byte against the app's original tile format
    (`pipeline/dxt1.py`).
-6. **Publishes** the tiles plus a `root.json` pointer file. `root.json`
-   lives at a stable URL; its `baseUrl` field points at a fresh
-   `versions/<timestamp>/` folder each run, so the app's own "has the
+6. **Publishes** the tiles (plus the same 6 faces as JPGs for the
+   release-3 app) and a `root.json` pointer file. `root.json` lives at a
+   stable URL; its `baseUrl` field points at a fresh
+   `nasa/versions/<timestamp>/` folder each run, so the app's own "has the
    baseUrl changed?" check correctly notices new data is available.
 
-GitHub Pages then serves the published output directly from the repo's
-`gh-pages` branch — live at:
+## What gets published
+
+GitHub Pages serves the repo's `gh-pages` branch at
+`https://akhoy.github.io/pixel-earth-wallpaper-live-clouds/`:
 
 ```
-https://akhoy.github.io/pixel-earth-wallpaper-live-clouds/root.json
+root.json          -> nasa/versions/<build time>/   NASA clouds, once a day
+nasa/versions/<t>/    96 DDS tiles (older app) + px/nx/py/ny/pz/nz.jpg (release 3)
+root_eu.json       -> eu/versions/<build time>/     EU clouds, every 3 hours
+eu/versions/<t>/      px/nx/py/ny/pz/nz.jpg only
+storm_locations, storm_locations.compressed         lightning storms, hourly
 ```
+
+| Workflow | Builds | Trigger |
+|---|---|---|
+| [NASA clouds](.github/workflows/nasa-clouds.yml) | `root.json` + `nasa/` | GitHub cron, 00:12 / 01:12 / 04:12 UTC |
+| [EU clouds](.github/workflows/clouds.yml) | `root_eu.json` + `eu/` | cron-job.org calls it every 3 hours |
+| [Lightning storms](.github/workflows/storms.yml) | `storm_locations*`, `storms.json` | GitHub cron, hourly at :17 |
+
+Each workflow replaces only its own files on `gh-pages`
+(`scripts/publish_pages.sh`), so the three never overwrite each other.
+`gh-pages` is kept as a single commit so the branch does not grow.
 
 ## Download the patched app
 
@@ -103,7 +124,10 @@ Tests: `python -m unittest discover -s tests`. Needs `scipy` (in requirements.tx
 
 ## Repo layout
 
-- `pipeline/run_pipeline.py` — the daily cloud-mask job (entry point run by CI)
+- `pipeline/run_pipeline.py` — the daily NASA cloud-mask job (entry point run by CI)
+- `clouds/run.py` — the 3-hourly EU cloud-mask job (EUMETSAT world mosaic +
+  satellite cloud masks); `clouds/storms.py` — the hourly storm job
+- `scripts/publish_pages.sh` — publishes one workflow's files to `gh-pages`
 - `pipeline/gibs.py` — fetches VIIRS true-color mosaics from NASA GIBS
 - `pipeline/cloud_mask.py` — per-satellite cloud-density derivation
 - `pipeline/merge.py` — median-of-masks combining, cache gap-fill, inpainting
@@ -121,8 +145,7 @@ Tests: `python -m unittest discover -s tests`. Needs `scipy` (in requirements.tx
 - `pipeline/storms.py`, `run_storms.py`, `run_storms_pipeline.py`,
   `storm_protobuf.py`, `glm_lightning.py`, `geos_reproject.py` — a separate,
   currently **deprioritized** pipeline for replacing the app's frozen
-  lightning-storm feed (GOES GLM + EUMETSAT + Xweather spot-checks). Not
-  part of the scheduled GitHub Actions job yet.
+  lightning-storm feed. Superseded by `clouds/storms.py`.
 - `realtime_geo/` — an earlier, abandoned experiment overlaying live INSAT/
   GOES/EUMETSAT geostationary imagery instead of polar-orbiting VIIRS (kept
   for reference; see `realtime_geo/README.md`)
@@ -133,7 +156,7 @@ Tests: `python -m unittest discover -s tests`. Needs `scipy` (in requirements.tx
 python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
 
-# Build one day's cloud mask into output/latest/
+# Build one day's cloud mask into output/latest/ (add --folder nasa for the site layout)
 python3 pipeline/run_pipeline.py --width 4096 --out output/latest
 
 # Serve it locally (rewrites baseUrl to whatever host/IP it's reached on)

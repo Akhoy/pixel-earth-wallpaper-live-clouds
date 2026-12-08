@@ -1,0 +1,58 @@
+name: "EU clouds: EUMETSAT every 3 h -> root_eu.json + eu/"
+
+# Builds the cloud map from EUMETSAT's 3-hourly world pictures (+ 5 satellites' cloud masks) and publishes
+#   root_eu.json               -> points at the newest eu/versions/<build time>/
+#   eu/versions/<build time>/  -> px/nx/py/ny/pz/nz.jpg (release-3 app) + debug images; no DDS tiles
+# Only these paths on gh-pages change; the NASA clouds and storm files are left alone (scripts/publish_pages.sh).
+
+on:
+  # (2026-11-28) Started from cron-job.org, not GitHub's own scheduler: POST to this workflow's /dispatches at 02:50,
+  # 05:50 ... 23:50 UTC (about 10 min after EUMETSAT publishes each 3-hourly mosaic, ~2 h 42 min after its slot) plus a
+  # retry at 00:15, 03:15 ... 21:15 UTC.  A run whose slot is already published exits early (--skip-if-current).
+  workflow_dispatch:
+    inputs:
+      slot:
+        description: "YYYYmmddTHH (optional; default = latest complete slot)"
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clouds
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Fixed inputs reused across runs: Himawari's lat/lon grid (first run downloads one full ~350 MB file),
+      # the terrain proxy and the monthly snow climatology.
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: cache
+          key: clouds-cache-${{ github.run_id }}
+          restore-keys: clouds-cache-
+
+      - name: Build cloud mask
+        run: |
+          python clouds/run.py --out site --folder eu --root-name root_eu.json --jpg-only \
+            --base-url "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}" \
+            --skip-if-current "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/root_eu.json" \
+            ${{ github.event.inputs.slot && format('--slot {0}', github.event.inputs.slot) || '' }}
+
+      - name: Publish root_eu.json + eu/ to GitHub Pages
+        if: hashFiles('site/root_eu.json') != ''
+        run: bash scripts/publish_pages.sh site root_eu.json eu
