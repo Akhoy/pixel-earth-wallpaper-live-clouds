@@ -10,11 +10,11 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageFilter
 
 sys.path.insert(0, str(Path(__file__).parent))
 from gibs import fetch_global_truecolor
-from merge import (darkest_of_n_composite, median_of_masks, fill_from_cache, inpaint_remaining_gaps, validity_mask,
+from merge import (glint_free_masks, glint_free_photo, fill_from_cache, inpaint_remaining_gaps, validity_mask,
                    find_polar_hole, soften_dateline)
 from polar import apply_polar_fixes, fetch_previous_faces
 from cloud_mask import rgb_to_cloud_mask
@@ -29,6 +29,7 @@ FACE_SIZE = 1024
 TILE_SIZE = 256
 GRID = FACE_SIZE // TILE_SIZE  # 4
 CLEAR_GROUND = Path(__file__).parent / "assets" / "clear_ground_4096x2048.npz"   # see make_clear_ground.py
+SEA_MASK = Path(__file__).parent / "assets" / "sea_mask_4096x2048.npz"            # 1 = sea
 
 
 def log(msg):
@@ -57,39 +58,51 @@ def _clear_ground(shape) -> np.ndarray:
     return level.astype(np.float32) / 255.0
 
 
+def _sea_weight(shape) -> np.ndarray:
+    """1 at sea, 0 on land, feathered over a few pixels at the coast, as float on the sources' grid."""
+    sea = Image.fromarray((np.load(SEA_MASK)["a"] > 0).astype(np.uint8) * 255)
+    if sea.size != (shape[1], shape[0]):
+        sea = sea.resize((shape[1], shape[0]), Image.BILINEAR)
+    sea = sea.filter(ImageFilter.GaussianBlur(max(1, round(6 * shape[1] / 4096))))
+    return np.asarray(sea, np.float32) / 255.0
+
+
 def _fetch_and_composite(day, width: int):
-    """Fetch the day's three VIIRS mosaics and combine them into one cloud
-    mask.
+    """Fetch the day's VIIRS mosaics (NOAA-21, NOAA-20) and combine them into
+    one cloud mask.
 
     The mask is derived from each satellite pass INDEPENDENTLY first
-    (`rgb_to_cloud_mask` per source), then combined with a per-pixel median
-    (`median_of_masks`) -- not by compositing the raw photos first. See
+    (`rgb_to_cloud_mask` per source), each pass's broad sun-glint
+    brightening is taken out at sea, then they are combined with a per-pixel
+    median (`glint_free_masks`) -- not by compositing the raw photos first. See
     `median_of_masks`'s docstring in merge.py: combining photos first
     (darkest-of-3) discards real, fast-evolving convective cloud whenever
     only one of the three ~30-100min-apart passes caught it, which
     median-of-masks does not.
 
-    Also builds a darkest-of-3 RGB purely for the debug preview PNG (human
-    sanity-check of what the raw composite looked like) -- it plays no part
-    in deriving the published mask.
+    Also builds an RGB for the debug preview PNG, combined the same way
+    (`glint_free_photo`) so it shows the same clouds as the mask -- it plays
+    no part in deriving the published mask.
 
     Returns (cloud_gray, still_gap_mask, coverage, debug_rgb) where coverage
     is the fraction of the globe that ended up with real pixels.
     """
     sources = []
-    for sat in ["noaa21", "noaa20", "snpp"]:
+    # (2026-12-08) Suomi NPP dropped: its GIBS layer has returned all-black (no data) since at least 2026-11-20.
+    for sat in ["noaa21", "noaa20"]:
         log(f"fetching {sat} VIIRS true-color mosaic for {day} at width={width} ...")
         sources.append(fetch_global_truecolor(sat, day.isoformat(), width=width))
 
-    log("deriving cloud mask per-satellite, combining via per-pixel median ...")
+    log("deriving cloud mask per-satellite, taking sun glint out at sea, combining via per-pixel median ...")
     clear_ground = _clear_ground(sources[0].shape[:2])     # no grey veil over bright bare land (deserts)
     masks = [rgb_to_cloud_mask(s, clear_ground=clear_ground) for s in sources]
     valids = [validity_mask(s) for s in sources]
-    cloud_gray, still_gap = median_of_masks(masks, valids)
+    sea = _sea_weight(sources[0].shape[:2])
+    cloud_gray, still_gap = glint_free_masks(masks, valids, sea)
     coverage = 1.0 - float(still_gap.mean())
     log(f"{day}: {100*coverage:.1f}% covered ({100*(1-coverage):.1f}% gaps)")
 
-    debug_rgb, _ = darkest_of_n_composite(sources)
+    debug_rgb = glint_free_photo(sources, sea)            # same combine as the mask, so both show the same clouds
     return cloud_gray, still_gap, coverage, debug_rgb
 
 

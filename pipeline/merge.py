@@ -9,6 +9,7 @@ from __future__ import annotations
 import warnings
 import numpy as np
 from PIL import Image, ImageFilter
+from scipy.ndimage import gaussian_filter
 
 GAP_THRESHOLD = 8  # sum-of-channels below this (out of ~765) counts as "no data"
 FEATHER_RADIUS = 12
@@ -171,6 +172,67 @@ def median_of_masks(masks: list[np.ndarray], valids: list[np.ndarray]) -> tuple[
         combined = np.nanmedian(stack_nan, axis=0)
     combined = np.where(all_gap, 0, combined)
     return combined.astype(np.uint8), all_gap.astype(np.float32)
+
+
+def _nan_stack(arrays: list[np.ndarray], valids: list[np.ndarray]) -> np.ndarray:
+    """Stack N same-shape arrays (HxW or HxWxC) as float with NaN wherever that source has no data."""
+    stack = np.stack(arrays, axis=0).astype(np.float32)
+    valid = np.stack(valids, axis=0) > 0.5
+    if stack.ndim == valid.ndim + 1:
+        valid = valid[..., None]
+    return np.where(valid, stack, np.nan)
+
+
+GLINT_SMOOTH_FRAC = 12 / 4096   # smoothing radius for the glint offset, as a share of the map width (~1 degree)
+
+
+def _glint_excess(values: list[np.ndarray], valids: list[np.ndarray], sea: np.ndarray) -> list[np.ndarray]:
+    """How much each pass is BROADLY brighter than the darkest pass at each sea pixel (0 elsewhere).
+
+    Sun glint -- sunlight mirrored off the sea into the camera -- lifts one pass evenly over a north-south band some
+    tens to hundreds of km wide, in a different place for each satellite.  A cloud that moved between the passes
+    (they are ~50 min apart) instead makes one pass brighter in one spot and the other in the next, which cancels
+    out once smoothed.  So the smoothed difference measures glint and leaves moving cloud alone.  Only where at
+    least two passes have data; only at sea (glint needs water)."""
+    sigma = max(1.0, GLINT_SMOOTH_FRAC * values[0].shape[1])
+    smooth = []
+    for v, ok in zip(values, valids):
+        w = (ok > 0.5).astype(np.float32)
+        num = gaussian_filter(v.astype(np.float32) * w, sigma, mode="wrap")
+        den = gaussian_filter(w, sigma, mode="wrap")
+        smooth.append(np.where(w > 0, num / np.maximum(den, 1e-3), np.inf))
+    darkest = np.min(np.stack(smooth), axis=0)
+    multi = np.sum(np.stack([ok > 0.5 for ok in valids]), axis=0) >= 2
+    return [np.where(multi & np.isfinite(s), np.maximum(0.0, s - darkest), 0.0) * sea for s in smooth]
+
+
+def glint_free_masks(masks: list[np.ndarray], valids: list[np.ndarray],
+                     sea: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """median_of_masks after taking each pass's broad sun-glint brightening out at sea (_glint_excess).
+
+    Glint is bright and colourless, so it scores as thin cloud; with two passes the median is their average, which
+    kept both satellites' glint bands at half strength (pale stripes over the tropical oceans).  Each pass keeps its
+    fine detail, so small clouds that moved between passes still come through (taking the lowest pass instead
+    dropped them, e.g. over the Arabian Sea).
+
+    sea: HxW float 0..1 (1 = sea), feathered at the coast so no coastline edge shows.
+    Returns (combined_mask uint8, all_gap_mask) like median_of_masks.
+    """
+    excess = _glint_excess(masks, valids, sea)
+    fixed = [np.clip(m.astype(np.float32) - e, 0, 255).astype(np.uint8) for m, e in zip(masks, excess)]
+    return median_of_masks(fixed, valids)
+
+
+def glint_free_photo(sources: list[np.ndarray], sea: np.ndarray) -> np.ndarray:
+    """The debug preview photo, combined the same way as glint_free_masks so it shows the same clouds: each pass's
+    broad glint brightening taken out at sea, then the per-pixel median of the passes."""
+    valids = [validity_mask(s) for s in sources]
+    excess = _glint_excess([s.astype(np.float32).mean(axis=-1) for s in sources], valids, sea)
+    fixed = [np.clip(s.astype(np.float32) - e[..., None], 0, 255) for s, e in zip(sources, excess)]
+    with np.errstate(all="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", category=RuntimeWarning)
+        median = np.nanmedian(_nan_stack(fixed, valids), axis=0)
+    return np.round(np.nan_to_num(median)).astype(np.uint8)
 
 
 def inpaint_remaining_gaps(rgb: np.ndarray, still_gap: np.ndarray, radius: int = 40) -> np.ndarray:
