@@ -6,9 +6,11 @@ name: "EU clouds: EUMETSAT every 3 h -> root_eu.json + eu/"
 # Only these paths on gh-pages change; the NASA clouds and storm files are left alone (scripts/publish_pages.sh).
 
 on:
-  # (2026-11-28) Started from cron-job.org, not GitHub's own scheduler: POST to this workflow's /dispatches at 02:50,
-  # 05:50 ... 23:50 UTC (about 10 min after EUMETSAT publishes each 3-hourly mosaic, ~2 h 42 min after its slot) plus a
-  # retry at 00:15, 03:15 ... 21:15 UTC.  A run whose slot is already published exits early (--skip-if-current).
+  # (2026-12-08) Started from cron-job.org, not GitHub's own scheduler: POST to this workflow's /dispatches every 15 min
+  # from 1 h to 2 h 45 after each 3-hourly slot (01:00, 01:15 ... 02:45, 04:00 ... UTC).  EUMETSAT's world images come
+  # out somewhere in that window; the run asks EUMETSAT which slot is newest, so the first run after it appears builds
+  # it.  Runs exit early when that slot is already live with every satellite mask (--skip-if-current); if a mask was
+  # missing, they rebuild and publish only when more masks are available.
   workflow_dispatch:
     inputs:
       slot:

@@ -25,7 +25,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).parent))
 import visir as V                                              # noqa: E402
 import x1 as X1                                                # noqa: E402
-from sat_masks import fetch_flags                              # noqa: E402
+from sat_masks import fetch_flags, MASK_SOURCES                # noqa: E402
 from cubemap import equirect_to_cubemap, FACE_ORDER            # noqa: E402
 from dxt1 import encode_tile_to_dds                            # noqa: E402
 import debug                                                   # noqa: E402
@@ -36,6 +36,21 @@ log = logging.getLogger("clouds")
 
 
 def latest_slot(now: datetime) -> datetime:
+    """Newest 3-hourly slot EUMETSAT has published for all three world layers (read from their WMS GetCapabilities),
+    so a run picks a slot up as soon as it is out.  The satellite masks and cloud-top height for a slot are out ~20-30
+    min after it, long before these layers.  If the capabilities cannot be read, assume a slot is out 1 h 30 after it."""
+    import re
+    import requests
+    try:
+        newest = []
+        for layer in (V.LAYER_VISIBLE, V.LAYER_IR, V.LAYER_DUST):
+            ws, name = layer.split(":")
+            caps = requests.get(f"{V.WMS_URL.rsplit('/', 1)[0]}/{ws}/{name}/ows", timeout=30,
+                                params=dict(service="WMS", version="1.3.0", request="GetCapabilities")).text
+            newest.append(datetime.fromisoformat(re.search(r"/([0-9T:.\-]+)Z/PT3H", caps).group(1)).replace(tzinfo=timezone.utc))
+        return min(newest)
+    except Exception as exc:
+        log.warning("EUMETSAT capabilities not readable (%r): guessing the latest slot from the clock", exc)
     t = now - timedelta(hours=1, minutes=30)
     return t.replace(hour=t.hour - t.hour % 3, minute=0, second=0, microsecond=0)
 
@@ -102,7 +117,9 @@ def main() -> int:
     ap.add_argument("--jpg-only", action="store_true", help="write only the 6 JPG faces, no DDS tiles")
     ap.add_argument("--slot", help="YYYYmmddTHH (default: latest complete)")
     ap.add_argument("--skip-if-current", metavar="ROOT_JSON_URL",
-                    help="exit without building when this published root.json already points at the latest slot")
+                    help="exit without building when this published root.json already points at the latest slot "
+                         "built with every satellite mask; if a mask was missing, rebuild and publish only if more "
+                         "masks are available now")
     ap.add_argument("--raw", help="npz: load the fetched inputs from here if it exists, else save them there (local tuning)")
     a = ap.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
@@ -117,17 +134,21 @@ def main() -> int:
         cloud = R["cloud"] if "cloud" in R.files else None
         log.info("loaded inputs for %s from %s", t, a.raw)
         return finish(a, t, L, flags, used, per, clear, cloud)
+    first = datetime.strptime(a.slot, "%Y%m%dT%H").replace(tzinfo=timezone.utc) if a.slot else latest_slot(datetime.now(timezone.utc))
+    live_slot, live_masks = None, []        # slot and satellite masks of the live version
     if a.skip_if_current and not a.slot:
         import requests
         try:
             base = requests.get(a.skip_if_current, timeout=30).json()["baseUrl"]
-            cur = requests.get(base.rstrip("/") + "/_info.json", timeout=30).json()["slot"]   # slot of the live version
+            info = requests.get(base.rstrip("/") + "/_info.json", timeout=30).json()
+            live_slot, live_masks = datetime.fromisoformat(info["slot"]), info.get("masks", [])
         except Exception:
-            cur = None
-        want = latest_slot(datetime.now(timezone.utc))
-        if cur and datetime.fromisoformat(cur) == want:
-            log.info("published version already has slot %s: nothing to do", f"{want:%Y-%m-%d %HZ}"); return 0
-    first = datetime.strptime(a.slot, "%Y%m%dT%H").replace(tzinfo=timezone.utc) if a.slot else latest_slot(datetime.now(timezone.utc))
+            pass
+        if live_slot == first and set(MASK_SOURCES) <= set(live_masks):
+            log.info("published version already has slot %s with every mask: nothing to do", f"{first:%Y-%m-%d %HZ}"); return 0
+        if live_slot == first:
+            log.info("published version has slot %s but lacks %s: retrying those masks", f"{first:%Y-%m-%d %HZ}",
+                     ", ".join(sorted(set(MASK_SOURCES) - set(live_masks))))
     for t in (first, first - timedelta(hours=3)):
         try:
             log.info("slot %s: fetching EUMETSAT IR / visible / dust ...", t.strftime("%Y-%m-%d %HZ"))
@@ -139,6 +160,8 @@ def main() -> int:
 
     flags, used, per, clear, cloud = fetch_flags(t, W)
     log.info("satellite masks used: %s", ", ".join(used) or "none")
+    if t == live_slot and len(used) <= len(live_masks):     # same slot as live (a retry, or the fallback slot)
+        log.info("slot %s is live with as many masks (%d): not publishing", f"{t:%HZ}", len(live_masks)); return 0
     try:                                    # (X28) EUMETSAT cloud-top height: confirms cloud for the cold-region boost
         import cth
         L["cth"] = cth.fetch_height(t)

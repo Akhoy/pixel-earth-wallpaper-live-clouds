@@ -234,6 +234,9 @@ def _view_fade(lon0: float, W: int) -> np.ndarray:
     return 1 - t * t * (3 - 2 * t)
 
 
+MASK_SOURCES = ("Meteosat 0 CLM", "Meteosat 45.5E CLM", "GOES-East", "GOES-West", "Himawari-9")   # fetch_flags' jobs
+
+
 def fetch_flags(t: datetime, W: int = 4096) -> tuple[np.ndarray, list[str], dict, np.ndarray, np.ndarray]:
     """Max over the 5 masks of (cloud flag, softened ~2 px) x viewing-angle fade.  Americas-first.  A source that
     fails is skipped and reported; returns (flags, names of sources used, {name: that source's faded flags}, clear).
@@ -250,6 +253,7 @@ def fetch_flags(t: datetime, W: int = 4096) -> tuple[np.ndarray, list[str], dict
         "GOES-West": (lambda: _goes_equirect(_goes_file("goes18", t), W), -137.0),
         "Himawari-9": (lambda: _h09_equirect(t, W), 140.7),
     }
+    assert tuple(jobs) == MASK_SOURCES
     flags = np.zeros((W // 2, W), np.float32); used = []; per = {}
     best_ang = np.full((W // 2, W), SEEN_DEG, np.float32); best_flag = np.ones((W // 2, W), np.float32)
     best_raw = np.zeros((W // 2, W), np.float32)
