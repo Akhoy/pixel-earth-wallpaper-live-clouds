@@ -28,6 +28,7 @@ DEFAULT_OUT = ROOT / "output" / "latest"
 FACE_SIZE = 1024
 TILE_SIZE = 256
 GRID = FACE_SIZE // TILE_SIZE  # 4
+CLEAR_GROUND = Path(__file__).parent / "assets" / "clear_ground_4096x2048.npz"   # see make_clear_ground.py
 
 
 def log(msg):
@@ -46,6 +47,14 @@ def log(msg):
 # lands near 87 - 3.5*3.6 = ~75% -- below this floor, so it gets rejected in
 # favour of the day before.
 MIN_DAY_COVERAGE = 0.78
+
+
+def _clear_ground(shape) -> np.ndarray:
+    """Cloud-free land brightness (make_clear_ground.py) as float 0..1 on the sources' grid."""
+    level = np.load(CLEAR_GROUND)["a"]
+    if level.shape != shape:
+        level = np.asarray(Image.fromarray(level).resize((shape[1], shape[0]), Image.BILINEAR))
+    return level.astype(np.float32) / 255.0
 
 
 def _fetch_and_composite(day, width: int):
@@ -73,7 +82,8 @@ def _fetch_and_composite(day, width: int):
         sources.append(fetch_global_truecolor(sat, day.isoformat(), width=width))
 
     log("deriving cloud mask per-satellite, combining via per-pixel median ...")
-    masks = [rgb_to_cloud_mask(s) for s in sources]
+    clear_ground = _clear_ground(sources[0].shape[:2])     # no grey veil over bright bare land (deserts)
+    masks = [rgb_to_cloud_mask(s, clear_ground=clear_ground) for s in sources]
     valids = [validity_mask(s) for s in sources]
     cloud_gray, still_gap = median_of_masks(masks, valids)
     coverage = 1.0 - float(still_gap.mean())
@@ -103,6 +113,10 @@ def _write_tileset(equirect_rgb: np.ndarray, dest_dir: Path, polar_fix=None) -> 
     """Reproject an equirect RGB array (uint8, or float 0..1) to 6 cube faces
     in the cloudMap sampling convention (Z-polar, via cloudTransformMatrix --
     see cubemap.py) and write DDS tiles + debug face PNGs into dest_dir.
+    Also writes px/nx/py/ny/pz/nz.jpg: the 6 whole faces that ikirby's release 3
+    of the app downloads instead of the DDS tiles (it reads only the red channel).
+    The red channel goes into all 3, saved 4:4:4 so JPEG chroma subsampling can't
+    blur it.
     polar_fix, if given, is called with the faces dict and returns the faces
     to publish (see polar.py). Returns the tile count.
     """
@@ -117,6 +131,7 @@ def _write_tileset(equirect_rgb: np.ndarray, dest_dir: Path, polar_fix=None) -> 
     for name, face_arr in faces.items():
         idx = face_index[name]
         Image.fromarray(face_arr).save(dest_dir / f"_debug_face_{name}.png")
+        Image.fromarray(np.repeat(face_arr[..., :1], 3, -1)).save(dest_dir / f"{name}.jpg", quality=92, subsampling=0)
         for row in range(GRID):
             for col in range(GRID):
                 tile = face_arr[row*TILE_SIZE:(row+1)*TILE_SIZE, col*TILE_SIZE:(col+1)*TILE_SIZE]
