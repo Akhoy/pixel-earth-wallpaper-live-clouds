@@ -6,8 +6,9 @@ name: "NASA clouds: daily VIIRS photo -> root.json + nasa/"
 # Only these paths on gh-pages change; the EU clouds and storm files are left alone (scripts/publish_pages.sh).
 on:
   # (2026-12-08) Started from cron-job.org, not GitHub's own scheduler (which can be hours late or skip a run):
-  # POST to this workflow's /dispatches at 00:12, 01:12 and 04:12 UTC.  Three tries a day: the data changes once
-  # a day, and a later try picks up a day that was not fully published yet.
+  # POST to this workflow's /dispatches at 04:30, 05:30 and 06:30 UTC.  Yesterday's (UTC) day is only complete on
+  # NASA GIBS a few hours after midnight (at 01:12 on 2026-12-09 it was still 0% covered), so the first try waits
+  # until 04:30; the later two catch a day that was published late.
   workflow_dispatch: {}
 
 permissions:

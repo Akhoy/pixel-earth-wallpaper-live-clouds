@@ -70,7 +70,7 @@ storm_locations, storm_locations.compressed         lightning storms, hourly
 
 | Workflow | Builds | Trigger |
 |---|---|---|
-| [NASA clouds](.github/workflows/nasa-clouds.yml) | `root.json` + `nasa/` | cron-job.org calls it at 00:12 / 01:12 / 04:12 UTC |
+| [NASA clouds](.github/workflows/nasa-clouds.yml) | `root.json` + `nasa/` | cron-job.org calls it at 04:30 / 05:30 / 06:30 UTC |
 | [EU clouds](.github/workflows/clouds.yml) | `root_eu.json` + `eu/` | cron-job.org calls it every 3 hours |
 | [Lightning storms](.github/workflows/storms.yml) | `storm_locations*`, `storms.json` | cron-job.org calls it hourly at :17 UTC |
 
