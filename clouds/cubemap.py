@@ -79,8 +79,7 @@ def direction_to_lonlat_raw(d: np.ndarray):
     a Y-polar frame: N = (cos(lat)sin(lon), sin(lat), cos(lat)cos(lon)).
     Confirmed by decoding the shipped dayMap/nightMap KTX cubemaps and
     reprojecting under this rule -> correct, non-mirrored world map with
-    recognisable coastlines (see pipeline/preview_globe.py, which also
-    samples day/night with the raw normal directly).
+    recognisable coastlines.
     """
     x, y, z = d[..., 0], d[..., 1], d[..., 2]
     lat = np.arcsin(np.clip(y, -1, 1))

@@ -1,176 +1,75 @@
 # pixel-earth-wallpaper-live-clouds
 
-A data pipeline that fetches real satellite cloud imagery daily and publishes
-it as a cloud-density mask, in the exact cube-face tile format that Google's
-"Marvelous Marble" Earth live wallpaper (`com.breel.wallpapers18`, a Pixel
-wallpaper) expects. The app's own two live-data endpoints (cloud tiles and
-lightning-storm locations) both stopped updating years ago; this project
-replaces the cloud-tile side with real, current data.
+Live clouds and lightning for the Pixel "Earth" live wallpaper (Google's Marvelous Marble, `com.breel.wallpapers18`).
+Google's own cloud and storm feeds stopped updating years ago. This project rebuilds them from satellite data and
+publishes them for the app.
 
-**This repo contains the pipeline only — no Google code or assets are in the
-source tree.** The app side is a patched build of Google's original wallpaper
-APK (its `CloudsProvider` repointed at the URL this pipeline publishes to). That
-patched APK is **not** part of the source; it is attached as a binary on the
-[Releases page](../../releases) — see [Download the patched app](#download-the-patched-app).
+## Download
+
+Get the app from the [latest release](../../releases/latest). There are two versions; install one.
+
+| | **NASA: detailed, daily** | **EU: fresh, every 3 hours** |
+|---|---|---|
+| Clouds | Sharp, detailed | Softer, less detail |
+| Updated | Once a day (yesterday's clouds) | Every 3 hours (today's weather) |
+| Source | NASA satellite photos | EUMETSAT and other weather satellites |
+
+Both show live lightning storms, updated hourly. Install notes are on the release page.
 
 ## How it works
 
-The site has two cloud feeds and one storm feed, each built by its own
-GitHub Actions workflow (see [What gets published](#what-gets-published)).
-This section describes the NASA feed.
+Three GitHub Actions workflows build the data and publish it to GitHub Pages
+(`https://akhoy.github.io/pixel-earth-wallpaper-live-clouds/`). [cron-job.org](https://cron-job.org) starts them.
 
-Once a day, [GitHub Actions](.github/workflows/nasa-clouds.yml) runs
-[`pipeline/run_pipeline.py`](pipeline/run_pipeline.py), which:
-
-1. **Fetches** the latest full-Earth true-color mosaic from three
-   independent polar-orbiting satellites — NOAA-20, NOAA-21, and Suomi
-   NPP (VIIRS instrument), via NASA's public GIBS API (`pipeline/gibs.py`).
-   Three sources are used because any single satellite's daily mosaic has
-   real defects: granule-to-granule stitching seams, transient haze/smoke,
-   and sun-glint.
-2. **Derives a grayscale cloud-density mask from each satellite
-   independently** (`pipeline/cloud_mask.py`) — clouds are bright *and*
-   low-saturation (white/gray), while land and ocean are comparatively
-   colorful, so `brightness × (1 − saturation)` (with a tuned gamma curve)
-   gives a per-pixel "how cloud-like is this" score.
-3. **Combines the three masks via a per-pixel median**
-   (`pipeline/merge.py`). This is deliberately done *after* deriving each
-   mask, not before combining the raw photos — combining photos first
-   (e.g. always picking the darkest/clearest reading) also discards real,
-   fast-evolving convective cloud whenever only one of the three
-   ~30–100-minute-apart passes caught it. Taking the median of independently
-   derived masks keeps that cloud while still rejecting genuine
-   single-satellite outliers (glint, a stitching seam).
-4. **Fills any remaining gaps** (missing swaths, polar night) from the
-   previous run's cache, then inpaints anything still missing, and cleans
-   up the Antarctic coverage edge specifically (`fix_antarctic_cap`).
-5. **Reprojects** the equirectangular mask onto 6 cube faces in the same
-   sampling convention the app's shader uses (`pipeline/cubemap.py`), and
-   **encodes** each face into 256×256 DXT1/DDS tiles with a hand-written
-   encoder verified byte-for-byte against the app's original tile format
-   (`pipeline/dxt1.py`).
-6. **Publishes** the tiles (plus the same 6 faces as JPGs for the
-   release-3 app) and a `root.json` pointer file. `root.json` lives at a
-   stable URL; its `baseUrl` field points at a fresh
-   `nasa/versions/<timestamp>/` folder each run, so the app's own "has the
-   baseUrl changed?" check correctly notices new data is available.
-
-## What gets published
-
-GitHub Pages serves the repo's `gh-pages` branch at
-`https://akhoy.github.io/pixel-earth-wallpaper-live-clouds/`:
-
-```
-root.json          -> nasa/versions/<build time>/   NASA clouds, once a day
-nasa/versions/<t>/    96 DDS tiles (older app) + px/nx/py/ny/pz/nz.jpg (release 3)
-root_eu.json       -> eu/versions/<build time>/     EU clouds, every 3 hours
-eu/versions/<t>/      px/nx/py/ny/pz/nz.jpg only
-storm_locations, storm_locations.compressed         lightning storms, hourly
-```
-
-| Workflow | Builds | Trigger |
+| Workflow | What it does | When (UTC) |
 |---|---|---|
-| [NASA clouds](.github/workflows/nasa-clouds.yml) | `root.json` + `nasa/` | cron-job.org calls it at 04:30 / 05:30 / 06:30 UTC |
-| [EU clouds](.github/workflows/clouds.yml) | `root_eu.json` + `eu/` | cron-job.org calls it every 3 hours |
-| [Lightning storms](.github/workflows/storms.yml) | `storm_locations*`, `storms.json` | cron-job.org calls it hourly at :17 UTC |
+| [NASA clouds](.github/workflows/nasa-clouds.yml) | Turns yesterday's NASA VIIRS photos (NOAA-20, NOAA-21) into a cloud map | 04:30, 05:30, 06:30 |
+| [EU clouds](.github/workflows/clouds.yml) | Builds a cloud map from EUMETSAT's 3-hourly world images and the Meteosat, GOES and Himawari cloud masks | Every 15 min, 1–3 h after each 3-hourly slot |
+| [Lightning storms](.github/workflows/storms.yml) | Lightning from [Xweather](https://www.xweather.com) (NOAA GLM and EUMETSAT as fallback) | Hourly at :17 |
 
-Each workflow replaces only its own files on `gh-pages`
-(`scripts/publish_pages.sh`), so the three never overwrite each other.
-`gh-pages` is kept as a single commit so the branch does not grow.
+What the app downloads:
 
-## Download the patched app
-
-A ready-to-install, working APK is attached to the latest
-[release](../../releases/latest). It is Google's original "Marvelous Marble"
-Earth wallpaper (`com.breel.wallpapers18`) with two small patches:
-
-- `CloudsProvider` fetches its cloud tiles from this project's GitHub Pages
-  URL (above) instead of Google's dead endpoint.
-- `targetSdkVersion` is raised from 31 to 35 so current Android versions
-  (tested on Android 17) don't flag it as built for an older version.
-
-Everything else — shaders, textures, day/night maps — is Google's stock app,
-unmodified (the storms feed keeps Google's original, now-dead URL). The lightning-storm feed is **not** replaced yet (see
-[Status](#status--known-limitations)).
-
-**Install:** download the `.apk` from the release, open it on your Android
-device and allow "install unknown apps" when prompted, then choose the
-wallpaper from Wallpaper & style → live wallpapers. The app has no launcher
-icon (same as Google's original); it only appears in the wallpaper picker. The APK is signed with a
-debug key, so it will not update an official Google build in place — uninstall
-that copy first if one is installed.
-
-**Note:** this is an unofficial, unaffiliated modification of Google's app,
-shared for preservation and personal use. All rights to the original app and
-its assets remain with Google.
-
-## Polar holes and the date line
-
-VIIRS true-color needs daylight, so each pole is blank for part of the year (the app draws that side of the
-Earth dark anyway), and the daily mosaic's two edges (the date line) were photographed ~24h apart.
-
-`pipeline/polar.py` measures each pole's hole from that day's data and fills it with the surrounding clouds'
-brightness plus the fine texture of a **fixed** real-cloud photo (`pipeline/assets/polar_texture.png`, baked by
-`scripts/make_polar_texture.py`). Nothing is fetched and nothing needs tuning from day to day. The polar step only
-ever changes the two polar faces and can never stop an update. If the fill itself crashes for a pole, that pole
-reuses the previously published polar tiles (read from the site before the new version replaces them), and only if
-those are unavailable too is it published as built (the other four faces always are). `merge.soften_dateline` cross-fades the date-line seam. Each run writes
-`_debug_polar_report.json` saying what ran; `--no-polar` skips it.
-
-(An earlier version filled the Arctic from thermal infrared with tuned quality limits; each new season or data
-outage broke a rule, so it was replaced by the fixed-texture design above.)
-
-Tests: `python -m unittest discover -s tests`. Needs `scipy` (in requirements.txt).
+```
+root.json        -> nasa/versions/<time>/   NASA clouds (6 JPG faces + 96 DDS tiles for v1.0.0)
+root_eu.json     -> eu/versions/<time>/     EU clouds (6 JPG faces)
+storm_locations, storm_locations.compressed lightning
+```
 
 ## Repo layout
 
-- `pipeline/run_pipeline.py` — the daily NASA cloud-mask job (entry point run by CI)
-- `clouds/run.py` — the 3-hourly EU cloud-mask job (EUMETSAT world mosaic +
-  satellite cloud masks); `clouds/storms.py` — the hourly storm job
-- `scripts/publish_pages.sh` — publishes one workflow's files to `gh-pages`
-- `pipeline/gibs.py` — fetches VIIRS true-color mosaics from NASA GIBS
-- `pipeline/cloud_mask.py` — per-satellite cloud-density derivation
-- `pipeline/merge.py` — median-of-masks combining, cache gap-fill, inpainting
-- `pipeline/cubemap.py` — equirectangular → 6-cube-face reprojection
-- `pipeline/dxt1.py` — hand-written DXT1/DDS tile encoder
-- `pipeline/serve.py` — small local dev server (rewrites `root.json`'s
-  `baseUrl` to match whatever host it's reached on — used only for local
-  testing; production serving is GitHub Pages)
-- `pipeline/preview_globe.py` — renders a candidate cloud mask through the
-  same day/night/terminator/atmosphere shader math the app uses, so changes
-  can be judged without a phone
-- `pipeline/clearsky.py` — an experimental multi-day clear-sky reference
-  builder (evaluated, not currently wired into the production mask — see
-  inline docstrings for why)
-- `pipeline/storms.py`, `run_storms.py`, `run_storms_pipeline.py`,
-  `storm_protobuf.py`, `glm_lightning.py`, `geos_reproject.py` — a separate,
-  currently **deprioritized** pipeline for replacing the app's frozen
-  lightning-storm feed. Superseded by `clouds/storms.py`.
-- `realtime_geo/` — an earlier, abandoned experiment overlaying live INSAT/
-  GOES/EUMETSAT geostationary imagery instead of polar-orbiting VIIRS (kept
-  for reference; see `realtime_geo/README.md`)
+- `pipeline/` — NASA clouds (`run_pipeline.py`)
+- `clouds/` — EU clouds (`run.py`) and lightning (`storms.py`)
+- `scripts/publish_pages.sh` — publishes one workflow's files to GitHub Pages without touching the others'
+- `tests/` — tests for the NASA polar fill
 
-## Running locally
+## Run locally
 
 ```bash
-python3 -m venv venv && source venv/bin/activate
 pip install -r requirements.txt
-
-# Build one day's cloud mask into output/latest/ (add --folder nasa for the site layout)
-python3 pipeline/run_pipeline.py --width 4096 --out output/latest
-
-# Serve it locally (rewrites baseUrl to whatever host/IP it's reached on)
-python3 pipeline/serve.py --port 8765 --dir output/latest
+python pipeline/run_pipeline.py --width 4096 --out site --folder nasa      # NASA clouds
+python clouds/run.py --out site --folder eu --root-name root_eu.json --jpg-only --base-url http://localhost:8000
+python clouds/storms.py --out site                                          # needs XWEATHER_CLIENT_ID / _SECRET
 ```
 
-## Status / known limitations
+## Credits
 
-- **Storms/lightning**: not yet part of the scheduled cloud-only pipeline
-  above. The app's `StormsProvider` still points at a local dev server, not
-  a public host — revisiting this is a separate, later task.
-- **Cache continuity in CI**: each GitHub Actions run starts from a clean
-  checkout, so the "fill gaps from yesterday's cache" step has nothing to
-  fall back on between scheduled runs (falls straight through to
-  inpainting instead). Works fine in practice — VIIRS coverage is normally
-  well above the pipeline's minimum-coverage floor — but isn't as robust as
-  a long-running server with a persistent cache would be.
+- App: Google (original). Improved release of the Pixel wallpaper by [ikirby](https://github.com/iKirby).
+- Cloud and lightning feeds: [Akhoy](https://github.com/Akhoy).
+- EU clouds use the thin-cloud method from [live-cloud-maps](https://github.com/matteason/live-cloud-maps) by
+  [Matt Eason](https://github.com/matteason) (CC0).
+
+## Data sources and attribution
+
+- **NASA clouds:** We acknowledge the use of imagery provided by services from NASA's Global Imagery Browse Services
+  ([GIBS](https://www.earthdata.nasa.gov/gibs)), part of NASA's Earth Science Data and Information System (ESDIS).
+  VIIRS true-colour imagery from NOAA-20 and NOAA-21; NASA Blue Marble Next Generation for cloud-free ground.
+- **EU clouds:** Contains modified EUMETSAT Meteosat data and products 2026 ([EUMETSAT](https://www.eumetsat.int)).
+  Also uses NOAA GOES-18/19 cloud masks and JMA Himawari-9 cloud masks (produced by JMA, distributed by NOAA), from the
+  [NOAA Open Data Dissemination](https://www.noaa.gov/information-technology/open-data-dissemination) program, and NASA
+  GIBS snow and elevation layers.
+- **Lightning:** <a href="https://www.xweather.com/" target="_blank" title="Powered by Vaisala Xweather">Powered by Vaisala Xweather</a>
+  - If Xweather is unavailable: NOAA GOES-18/19 GLM lightning and the EUMETSAT Meteosat Third Generation Lightning Imager.
+
+The images published here are modified from the original data. This project is unofficial and not endorsed by, or
+affiliated with, Google, NASA, NOAA, EUMETSAT, JMA or Vaisala Xweather. All rights to the original app remain with
+Google.

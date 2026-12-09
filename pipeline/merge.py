@@ -29,54 +29,6 @@ def _feather(mask: np.ndarray) -> np.ndarray:
     return np.array(im).astype(np.float32) / 255.0
 
 
-def match_histogram(source: np.ndarray, reference: np.ndarray,
-                     source_valid: np.ndarray, reference_valid: np.ndarray) -> np.ndarray:
-    """Rescale `source` so its per-channel mean/std matches `reference`'s.
-
-    Only pixels valid in BOTH images are used to measure the statistics
-    (the actual overlap region), then the adjustment is applied to the
-    whole `source` image, so the two sources look tonally consistent
-    everywhere before they're blended -- not just at the seam.
-    """
-    both_valid = (source_valid > 0.5) & (reference_valid > 0.5)
-    if both_valid.sum() < 1000:  # not enough overlap to measure statistics reliably
-        return source
-
-    out = source.copy()
-    for c in range(3):
-        src_vals = source[..., c][both_valid]
-        ref_vals = reference[..., c][both_valid]
-        src_mean, src_std = src_vals.mean(), src_vals.std() + 1e-6
-        ref_mean, ref_std = ref_vals.mean(), ref_vals.std() + 1e-6
-        out[..., c] = (source[..., c] - src_mean) / src_std * ref_std + ref_mean
-    return np.clip(out, 0, 255)
-
-
-def feathered_merge(primary: np.ndarray, secondary: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Blend `secondary` into `primary`'s gaps with a soft edge.
-
-    Returns (merged_rgb, still_gap_mask) where still_gap_mask is 1.0 where
-    BOTH sources had no data (caller should fall back to cache there).
-    """
-    primary = primary.astype(np.float32)
-    secondary = secondary.astype(np.float32)
-
-    valid_p = _validity_mask(primary)
-    valid_s = _validity_mask(secondary)
-
-    # Match secondary's tone to primary's using their overlap region, so the
-    # seam is tonal-discontinuity-free, not just gap-free.
-    secondary = match_histogram(secondary, primary, valid_s, valid_p)
-
-    alpha = _feather(valid_p)  # soft weight favoring primary where it has data
-    alpha = alpha[..., None]
-
-    merged = primary * alpha + secondary * (1 - alpha)
-
-    still_gap = ((valid_p < 0.5) & (valid_s < 0.5)).astype(np.float32)
-    return np.clip(merged, 0, 255).astype(np.uint8), still_gap
-
-
 def fill_from_cache(rgb: np.ndarray, still_gap: np.ndarray, cached_rgb: np.ndarray | None) -> np.ndarray:
     if cached_rgb is None or still_gap.sum() == 0:
         return rgb
@@ -85,54 +37,14 @@ def fill_from_cache(rgb: np.ndarray, still_gap: np.ndarray, cached_rgb: np.ndarr
     return np.clip(out, 0, 255).astype(np.uint8)
 
 
-def darkest_of_n_composite(sources: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
-    """Per-pixel "darkest wins" composite across N independent satellite
-    passes of the same day (e.g. NOAA-21/20/SNPP VIIRS, different overpass
-    times). Transient haze/smoke/glint brightens a pixel relative to its
-    true value and drifts between passes, so picking the darkest of several
-    independent looks at each spot suppresses it while real, persistent
-    clouds (dark-vs-bright consistently across passes) are preserved.
-
-    A "consensus-of-2" alternative (per-pixel, average whichever two of the
-    three sources agree most closely, discard the third) was tried and
-    measured objectively better on two fronts: darkest-wins is ~30% more
-    saturated on average than any single raw source (confirmed empirically
-    -- picking the least-hazy pixel at every location independently also
-    discards the natural desaturation haze normally causes, even with zero
-    color grading applied), and consensus-of-2 doesn't have that bias.
-    Despite that, user preference on-device favored darkest-wins's richer/
-    moodier look over consensus-of-2's flatter one, just wanting it a touch
-    brighter -- see `brighten_day_image` in run_pipeline.py, applied after
-    this compositing step, only to the day texture.
-
-    Returns (composite_rgb, all_gap_mask) where all_gap_mask is 1.0 only
-    where EVERY source had no data at that pixel.
-    """
-    BIG = 10 ** 9
-    lums = []
-    for s in sources:
-        lum = s.astype(np.int64).sum(axis=-1)
-        lum = np.where(validity_mask(s) > 0.5, lum, BIG)
-        lums.append(lum)
-
-    stack = np.stack(sources, axis=0)
-    lum_stack = np.stack(lums, axis=0)
-    best = np.argmin(lum_stack, axis=0)
-
-    out = np.take_along_axis(stack, best[None, ..., None], axis=0)[0]
-    all_gap = (lum_stack == BIG).all(axis=0)
-    out = np.where(all_gap[..., None], 0, out).astype(np.uint8)
-    return out, all_gap.astype(np.float32)
-
-
 def median_of_masks(masks: list[np.ndarray], valids: list[np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
     """Per-pixel median across N independently-derived cloud masks (one per
     satellite pass), taken over only the sources that are valid at that
-    pixel. Use this INSTEAD of deriving the mask from `darkest_of_n_composite`
+    pixel. Use this INSTEAD of deriving the mask from a darkest-of-N photo composite
     when the published output is a standalone grayscale cloud mask (no color
     photo shown to the user) -- see run_pipeline.py.
 
-    `darkest_of_n_composite` combines the raw *photos* first, always
+    A darkest-of-N composite combines the raw *photos* first, always
     favouring whichever pass looks darkest/clearest at each point. That's
     great for suppressing transient haze/smoke/glint (which brightens a
     pixel), but it applies the same logic to genuine small, fast-evolving
@@ -157,8 +69,7 @@ def median_of_masks(masks: list[np.ndarray], valids: list[np.ndarray]) -> tuple[
     faster than desert did.
 
     Returns (combined_mask, all_gap_mask) where all_gap_mask is 1.0 only
-    where EVERY source was invalid (no data) at that pixel -- same
-    convention as `darkest_of_n_composite`, so callers can reuse
+    where EVERY source was invalid (no data) at that pixel, so callers can reuse
     `fill_from_cache`/`inpaint_remaining_gaps` unchanged.
     """
     stack = np.stack(masks, axis=0).astype(np.float32)
@@ -292,21 +203,6 @@ def find_polar_hole(still_gap: np.ndarray, min_lat: float = 60.0, radius: int = 
     in_cap = (np.abs(lat) >= min_lat)[:, None]
     solid = _feather_radius(still_gap, radius) > 0.5
     return (in_cap & solid & (still_gap > 0.5)).astype(np.float32)
-
-
-def fade_to_hole(face: np.ndarray, hole_face: np.ndarray, radius: int = 40) -> np.ndarray:
-    """Fade a cube face's cloud values to 0 at a hole's edge.
-
-    `hole_face` is the hole mask reprojected onto the same face (0..1). The
-    blurred mask is exactly 0.5 on the edge, so 1 - 2*blur is 0 there and
-    rises to 1 over ~radius px outside it, giving clouds a soft end instead
-    of a hard circle. Done per face (not on the equirect) because an equirect
-    blur is much narrower east-west than north-south near a pole.
-    """
-    if hole_face.max() <= 0:
-        return face
-    w = 1.0 - np.clip(2.0 * _feather_radius(hole_face, radius), 0.0, 1.0)
-    return np.clip(face.astype(np.float32) * w[..., None], 0, 255).astype(np.uint8)
 
 
 def _feather_radius(mask: np.ndarray, radius: int) -> np.ndarray:
