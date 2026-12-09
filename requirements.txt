@@ -1,13 +1,12 @@
-# Required by pipeline/run_pipeline.py (the scheduled cloud-mask job).
+# Python libraries the pipelines need. GitHub Actions installs them with: pip install -r requirements.txt
+
+# All three pipelines
 numpy
 pillow
 requests
-scipy       # pipeline/polar.py (polar-hole fills) and pipeline/merge.py's date-line fade
+scipy
 
-# EU clouds (clouds/run.py) and storms (clouds/storms.py)
-h5py
-global-land-mask
-scikit-learn
-
-# Only for local debugging tools (clearsky.py, preview_globe.py):
-# texture2ddecoder
+# EU clouds (clouds/run.py) and lightning storms (clouds/storms.py)
+h5py               # GOES / Himawari cloud masks and GOES lightning files (NetCDF/HDF5)
+global-land-mask   # land/sea mask for the EU cloud map
+scikit-learn       # EU cloud map (clouds/x1.py)
