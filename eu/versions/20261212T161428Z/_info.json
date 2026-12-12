@@ -1,0 +1,12 @@
+{
+ "slot": "2026-12-12T15:00:00+00:00",
+ "built": "2026-12-12T16:14:34.170087+00:00",
+ "masks": [
+  "Meteosat 0 CLM",
+  "Meteosat 45.5E CLM",
+  "GOES-East",
+  "GOES-West",
+  "Himawari-9"
+ ],
+ "mean": 0.4678
+}
