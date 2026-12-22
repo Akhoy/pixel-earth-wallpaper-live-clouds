@@ -1,8 +1,7 @@
 # pixel-earth-wallpaper-live-clouds
 
 Live clouds and lightning for the Pixel "Earth" live wallpaper (Google's Marvelous Marble, `com.breel.wallpapers18`).
-Google's own cloud and storm feeds stopped updating years ago. This project rebuilds them from satellite data and
-publishes them for the app.
+Google's own cloud and storm feeds stopped updating in April 2026. Although Google's feed has started updating again, this project remains relevant because it provides more detailed cloud imagery than Google and eliminates the app's dependency on Google to keep its feed updated.
 
 ## Download
 
